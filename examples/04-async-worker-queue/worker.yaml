@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dm-worker
+spec:
+  replicas: 2
+  template:
+    metadata:
+      labels:
+        app: dm-worker
+    spec:
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+      containers:
+        - name: worker
+          image: ghcr.io/shaul1991/dm-worker:v1.0.3
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          readinessProbe:
+            exec:
+              command: ["node", "-e", "process.exit(0)"]
+          livenessProbe:
+            exec:
+              command: ["node", "-e", "process.exit(0)"]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dm-worker-pdb
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: dm-worker
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: dm-worker-hpa
+spec:
+  minReplicas: 2
+  maxReplicas: 20

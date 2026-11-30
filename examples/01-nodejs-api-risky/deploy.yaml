@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lnkib-api
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: lnkib-api
+    spec:
+      containers:
+        - name: api
+          image: node:latest
+          env:
+            - name: DB_PASSWORD
+              value: supersecret123
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lnkib-api-svc
+spec:
+  selector:
+    app: wrong-label
+  ports:
+    - port: 80
+      targetPort: 3000
