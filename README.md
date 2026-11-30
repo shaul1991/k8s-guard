@@ -4,6 +4,8 @@
 
 Zero-dependency **Kubernetes YAML, Dockerfile, and Terraform** safety checker, CLI, local stdio MCP server, and web checklist. Built to catch outage, security, and AWS cost traps before you deploy AI-generated infrastructure configs.
 
+> **Do you actually need Kubernetes yet?** Read the [Objective Kubernetes Readiness Framework](docs/K8S_READINESS_FRAMEWORK.md) (6 measurable metrics & scoring matrix) before migrating.
+
 ## What It Catches
 - **Kubernetes Reliability & High Availability**: Missing `resources.requests/limits` (OOM & broken HPA), missing `readinessProbe`/`livenessProbe`, single `replicas: 1`, `Recreate` strategy downtime, missing node spread (`topologySpreadConstraints`/`podAntiAffinity`), missing `PodDisruptionBudget`, missing Graceful Shutdown (`terminationGracePeriodSeconds`/`preStop`), unpinned `:latest` tags, `Service` selector vs `Deployment` label mismatch, and HPA `maxReplicas` DB connection pool warnings.
 - **Security**: `privileged: true`, missing `runAsNonRoot: true`, missing `allowPrivilegeEscalation: false`, plaintext secrets in `ConfigMap` / container `env` / `Dockerfile` `ENV|ARG`, and `0.0.0.0/0` exposure on SSH/DB/Redis ports.
