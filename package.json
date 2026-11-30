@@ -1,0 +1,39 @@
+{
+  "name": "k8s-guard",
+  "version": "0.1.0",
+  "description": "Zero-dependency Kubernetes YAML, Dockerfile & Terraform safety checker, CLI, MCP server, and live web checklist",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shaul1991/k8s-guard.git"
+  },
+  "homepage": "https://github.com/shaul1991/k8s-guard#readme",
+  "keywords": [
+    "kubernetes",
+    "k8s",
+    "devops",
+    "dockerfile",
+    "terraform",
+    "mcp",
+    "security",
+    "finops"
+  ],
+  "bin": {
+    "k8s-guard": "src/cli.mjs"
+  },
+  "files": [
+    "src/*.mjs",
+    "web/*",
+    "README.md",
+    "README.ko.md"
+  ],
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "mcp": "node src/cli.mjs mcp",
+    "test": "node --test tests/*.test.mjs"
+  }
+}
