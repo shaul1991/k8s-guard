@@ -51,6 +51,13 @@ export function auditK8sManifests(text, options = {}) {
   const docs = parseYamlDocuments(text).filter((d) => d && typeof d === "object" && d.kind);
   const findings = [];
   const workloadLabels = [];
+  const pdbSelectors = [];
+
+  for (const doc of docs) {
+    if (doc.kind === "PodDisruptionBudget" && doc.spec?.selector?.matchLabels) {
+      pdbSelectors.push(doc.spec.selector.matchLabels);
+    }
+  }
 
   const add = (severity, ruleId, target, title, detail, fixHint) => {
     findings.push({ severity, ruleId, target, title, detail, fixHint });
@@ -123,6 +130,68 @@ export function auditK8sManifests(text, options = {}) {
         t(lang, "배포·노드 장애 시 서비스가 즉시 중단됩니다.", "Deployments or node restarts will cause downtime with a single replica."),
         t(lang, "운영 워크로드는 replicas를 2 이상으로 설정하세요.", "Set spec.replicas to at least 2 for production workloads.")
       );
+    }
+
+    if (kind === "Deployment" && doc.spec?.strategy?.type === "Recreate") {
+      add(
+        "WARN",
+        "K8S_RECREATE_STRATEGY",
+        target,
+        t(lang, "Recreate 배포 전략 사용 (배포 중 다운타임 발생)", "Recreate deployment strategy causes downtime"),
+        t(lang, "Recreate 전략은 기존 Pod를 모두 종료한 뒤 새 Pod를 띄우므로 배포 중 서비스가 중단됩니다.", "Recreate terminates all existing pods before creating new ones."),
+        t(lang, "무중단 배포를 위해 RollingUpdate 전략을 사용하세요.", "Use RollingUpdate strategy for zero-downtime deployments.")
+      );
+    }
+
+    if (kind === "Deployment" && workload.replicas >= 2) {
+      const hasSpread =
+        (Array.isArray(workload.podSpec?.topologySpreadConstraints) && workload.podSpec.topologySpreadConstraints.length > 0) ||
+        Boolean(workload.podSpec?.affinity?.podAntiAffinity);
+      if (!hasSpread) {
+        add(
+          "WARN",
+          "K8S_SINGLE_NODE_RISK",
+          target,
+          t(lang, "노드 분산 설정(topologySpreadConstraints/podAntiAffinity) 누락", "Missing node spread (topologySpreadConstraints/podAntiAffinity)"),
+          t(lang, "replicas가 2 이상이어도 같은 노드에 몰리면 노드 1대 장애 시 서비스가 함께 중단될 수 있습니다.", "Multiple replicas may schedule onto a single node, creating a single point of failure."),
+          t(lang, "topologySpreadConstraints 또는 podAntiAffinity로 노드 분산을 설정하세요.", "Add topologySpreadConstraints or podAntiAffinity to spread pods across nodes.")
+        );
+      }
+
+      if (pdbSelectors.length > 0 && !pdbSelectors.some((sel) => labelsMatch(sel, workload.labels))) {
+        add(
+          "INFO",
+          "K8S_MISSING_PDB",
+          target,
+          t(lang, "워크로드와 일치하는 PodDisruptionBudget(PDB) 없음", "No matching PodDisruptionBudget (PDB) for multi-replica Deployment"),
+          t(lang, "노드 점검·축소 시 최소 가용 Pod 수를 보장하려면 PDB가 필요합니다.", "A PDB protects minimum available pods during node drains or upgrades."),
+          t(lang, "minAvailable 또는 maxUnavailable을 지정한 PodDisruptionBudget을 연결하세요.", "Add a PodDisruptionBudget matching this Deployment's labels.")
+        );
+      } else if (pdbSelectors.length === 0) {
+        add(
+          "INFO",
+          "K8S_MISSING_PDB",
+          target,
+          t(lang, "PodDisruptionBudget(PDB) 미정의", "No PodDisruptionBudget (PDB) defined"),
+          t(lang, "노드 점검·축소 시 최소 가용 Pod 수를 보장하려면 PDB가 필요합니다.", "A PDB protects minimum available pods during node drains or upgrades."),
+          t(lang, "minAvailable: 1 이상의 PodDisruptionBudget을 추가하세요.", "Add a PodDisruptionBudget (e.g., minAvailable: 1) for high availability.")
+        );
+      }
+    }
+
+    if (["Deployment", "StatefulSet"].includes(kind)) {
+      const grace = workload.podSpec?.terminationGracePeriodSeconds;
+      const hasPreStop = workload.containers.some((c) => Boolean(c?.lifecycle?.preStop));
+      if (grace === undefined && !hasPreStop) {
+        add(
+          "INFO",
+          "K8S_GRACEFUL_SHUTDOWN",
+          target,
+          t(lang, "Graceful Shutdown 설정(terminationGracePeriodSeconds/preStop) 미명시", "Explicit Graceful Shutdown (terminationGracePeriodSeconds/preStop) not set"),
+          t(lang, "배포·스케일인 시 처리 중인 HTTP 요청이나 DB 트랜잭션이 끊기지 않게 유예 시간과 preStop 훅을 두는 것이 안전합니다.", "Explicit preStop sleep and terminationGracePeriodSeconds prevent dropped in-flight requests during scale-in."),
+          t(lang, "terminationGracePeriodSeconds(예: 30) 및 lifecycle.preStop 훅을 설정하세요.", "Configure terminationGracePeriodSeconds (e.g., 30) and a lifecycle.preStop hook.")
+        );
+      }
     }
 
     const podRunAsNonRoot = workload.podSpec?.securityContext?.runAsNonRoot === true;
@@ -201,7 +270,7 @@ export function auditK8sManifests(text, options = {}) {
         );
       }
 
-      // 5. SecurityContext (privileged / runAsNonRoot)
+      // 5. SecurityContext (privileged / runAsNonRoot / allowPrivilegeEscalation)
       if (c?.securityContext?.privileged === true) {
         add(
           "FAIL",
@@ -211,15 +280,27 @@ export function auditK8sManifests(text, options = {}) {
           t(lang, "호스트 노드의 루트 권한에 접근할 수 있어 치명적 보안 위험이 있습니다.", "Privileged containers can access host kernel/devices."),
           t(lang, "securityContext.privileged를 false로 바꾸거나 제거하세요.", "Remove privileged: true or set it to false.")
         );
-      } else if (!podRunAsNonRoot && c?.securityContext?.runAsNonRoot !== true) {
-        add(
-          "WARN",
-          "K8S_RUN_AS_ROOT",
-          cTarget,
-          t(lang, "runAsNonRoot: true 미설정", "runAsNonRoot: true not enforced"),
-          t(lang, "기본적으로 컨테이너가 root로 실행될 수 있습니다.", "Containers may run as root by default."),
-          t(lang, "securityContext.runAsNonRoot: true를 설정하세요.", "Set securityContext.runAsNonRoot: true.")
-        );
+      } else {
+        if (!podRunAsNonRoot && c?.securityContext?.runAsNonRoot !== true) {
+          add(
+            "WARN",
+            "K8S_RUN_AS_ROOT",
+            cTarget,
+            t(lang, "runAsNonRoot: true 미설정", "runAsNonRoot: true not enforced"),
+            t(lang, "기본적으로 컨테이너가 root로 실행될 수 있습니다.", "Containers may run as root by default."),
+            t(lang, "securityContext.runAsNonRoot: true를 설정하세요.", "Set securityContext.runAsNonRoot: true.")
+          );
+        }
+        if (c?.securityContext?.allowPrivilegeEscalation !== false) {
+          add(
+            "WARN",
+            "K8S_PRIVILEGE_ESCALATION",
+            cTarget,
+            t(lang, "allowPrivilegeEscalation: false 미설정", "allowPrivilegeEscalation: false not set"),
+            t(lang, "자식 프로세스가 부모보다 높은 권한을 획득하는 것을 차단해야 합니다.", "Container processes may gain more privileges than their parent process."),
+            t(lang, "securityContext.allowPrivilegeEscalation: false를 설정하세요.", "Set securityContext.allowPrivilegeEscalation: false.")
+          );
+        }
       }
 
       // 6. Plaintext secret in env

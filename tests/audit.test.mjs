@@ -91,11 +91,17 @@ spec:
       labels:
         app: lnkib-api
     spec:
+      terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
       containers:
         - name: api
           image: ghcr.io/shaul1991/lnkib-api:v1.2.0
+          securityContext:
+            allowPrivilegeEscalation: false
           resources:
             requests:
               cpu: 100m
@@ -166,4 +172,49 @@ resource "aws_security_group_rule" "db" {
   assert.ok(ruleIds.has("TF_EKS_COST"));
   assert.ok(ruleIds.has("TF_NAT_GATEWAY_COST"));
   assert.ok(ruleIds.has("TF_OPEN_SENSITIVE_PORT"));
+});
+
+test("v0.2 rules detect Recreate strategy, single-node risk, missing PDB, graceful shutdown, and privilege escalation", () => {
+  const yaml = `
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+spec:
+  replicas: 2
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: worker
+          image: ghcr.io/org/worker:v1.0.0
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: 8080
+`;
+  const report = auditK8sManifests(yaml, { lang: "en" });
+  const ruleIds = new Set(report.findings.map((f) => f.ruleId));
+  assert.ok(ruleIds.has("K8S_RECREATE_STRATEGY"));
+  assert.ok(ruleIds.has("K8S_SINGLE_NODE_RISK"));
+  assert.ok(ruleIds.has("K8S_MISSING_PDB"));
+  assert.ok(ruleIds.has("K8S_GRACEFUL_SHUTDOWN"));
+  assert.ok(ruleIds.has("K8S_PRIVILEGE_ESCALATION"));
 });

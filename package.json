@@ -1,6 +1,6 @@
 {
   "name": "k8s-guard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-dependency Kubernetes YAML, Dockerfile & Terraform safety checker, CLI, MCP server, and live web checklist",
   "type": "module",
   "license": "MIT",

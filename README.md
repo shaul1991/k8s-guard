@@ -4,9 +4,9 @@
 
 Zero-dependency **Kubernetes YAML, Dockerfile, and Terraform** safety checker, CLI, local stdio MCP server, and web checklist. Built to catch outage, security, and AWS cost traps before you deploy AI-generated infrastructure configs.
 
-## What It Catches (MVP P0 Rules)
-- **Kubernetes Reliability**: Missing `resources.requests/limits` (OOM & broken HPA), missing `readinessProbe`/`livenessProbe`, single `replicas: 1`, unpinned `:latest` tags, `Service` selector vs `Deployment` label mismatch, and HPA `maxReplicas` DB connection pool warnings.
-- **Security**: `privileged: true`, missing `runAsNonRoot: true`, plaintext secrets in `ConfigMap` / container `env` / `Dockerfile` `ENV|ARG`, and `0.0.0.0/0` exposure on SSH/DB/Redis ports.
+## What It Catches
+- **Kubernetes Reliability & High Availability**: Missing `resources.requests/limits` (OOM & broken HPA), missing `readinessProbe`/`livenessProbe`, single `replicas: 1`, `Recreate` strategy downtime, missing node spread (`topologySpreadConstraints`/`podAntiAffinity`), missing `PodDisruptionBudget`, missing Graceful Shutdown (`terminationGracePeriodSeconds`/`preStop`), unpinned `:latest` tags, `Service` selector vs `Deployment` label mismatch, and HPA `maxReplicas` DB connection pool warnings.
+- **Security**: `privileged: true`, missing `runAsNonRoot: true`, missing `allowPrivilegeEscalation: false`, plaintext secrets in `ConfigMap` / container `env` / `Dockerfile` `ENV|ARG`, and `0.0.0.0/0` exposure on SSH/DB/Redis ports.
 - **AWS Cost Traps (Terraform)**: `aws_eks_cluster` ($0.10/hr control plane, no free tier) and `aws_nat_gateway` (~$32–33/mo + data fees, no free tier) warnings.
 
 ## Quickstart (Zero Dependencies, Node.js 18+)
