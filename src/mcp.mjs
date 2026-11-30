@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { auditContent } from "./audit.mjs";
+import { assessK8sReadiness } from "./assess.mjs";
 
 const PKG = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
@@ -16,6 +17,28 @@ const TOOLS = [
         lang: { type: "string", enum: ["en", "ko"], default: "en" },
       },
       required: ["content"],
+    },
+  },
+  {
+    name: "assess_k8s_readiness",
+    description:
+      "Evaluate whether a service actually needs Kubernetes or should stay on Docker Compose / Managed Containers based on objective metrics and optional docker-compose.yml.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        composeText: { type: "string" },
+        peakRatio: { type: "number" },
+        workloads: { type: "number" },
+        hosts: { type: "number" },
+        resourceSkew: { type: "number" },
+        deploysPerDay: { type: "number" },
+        slo: { type: "number" },
+        opsHoursPerWeek: { type: "number" },
+        multiCloud: { type: "boolean" },
+        aiGpu: { type: "boolean" },
+        advancedRouting: { type: "boolean" },
+        lang: { type: "string", enum: ["en", "ko"], default: "en" },
+      },
     },
   },
 ];
@@ -58,6 +81,18 @@ function handleMessage(msg) {
   if (method === "tools/call") {
     const name = params?.name;
     const args = params?.arguments || {};
+    if (name === "assess_k8s_readiness") {
+      const result = assessK8sReadiness(args);
+      send({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+          isError: false,
+        },
+      });
+      return;
+    }
     if (name !== "audit_infra") {
       send({ jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${name}` } });
       return;

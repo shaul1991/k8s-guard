@@ -1,4 +1,5 @@
 import { auditContent } from "../src/audit.mjs";
+import { assessK8sReadiness } from "../src/assess.mjs";
 
 const COPY = {
   en: {
@@ -113,9 +114,18 @@ export function renderHtml(origin) {
       <textarea id="input" placeholder="Paste Kubernetes YAML, Dockerfile, or Terraform (.tf) here..."></textarea>
       <div class="bar">
         <button class="btn btn-primary" id="run-btn">Run Audit</button>
+        <button class="btn btn-ghost" id="assess-btn">Assess K8s Readiness</button>
         <button class="btn btn-ghost" id="s-bad">Sample: Risky K8s Deployment</button>
         <button class="btn btn-ghost" id="s-good">Sample: Production-Ready K8s</button>
         <button class="btn btn-ghost" id="s-tf">Sample: AWS EKS + NAT Trap</button>
+      </div>
+      <div class="bar" style="color:#cbd5e1;font-size:12px;">
+        <label>Hosts <input id="a-hosts" type="number" value="1" min="1" style="width:52px;padding:3px 6px;border-radius:6px;border:0;" /></label>
+        <label>Peak× <input id="a-peak" type="number" value="2" min="1" style="width:52px;padding:3px 6px;border-radius:6px;border:0;" /></label>
+        <label>Deploys/day <input id="a-deploys" type="number" value="1" min="0" style="width:52px;padding:3px 6px;border-radius:6px;border:0;" /></label>
+        <label>Ops h/wk <input id="a-ops" type="number" value="2" min="0" style="width:52px;padding:3px 6px;border-radius:6px;border:0;" /></label>
+        <label><input id="a-mc" type="checkbox" /> Multi-Cloud</label>
+        <label><input id="a-ai" type="checkbox" /> AI/GPU</label>
       </div>
     </div>
   </header>
@@ -267,6 +277,44 @@ resource "aws_nat_gateway" "nat" {
       }
     }
     document.getElementById("run-btn").onclick = run;
+    document.getElementById("assess-btn").onclick = async () => {
+      const composeText = document.getElementById("input").value;
+      const res = await fetch("/api/assess", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          composeText: composeText.includes("services:") ? composeText : undefined,
+          hosts: Number(document.getElementById("a-hosts").value || 1),
+          peakRatio: Number(document.getElementById("a-peak").value || 1),
+          deploysPerDay: Number(document.getElementById("a-deploys").value || 1),
+          opsHoursPerWeek: Number(document.getElementById("a-ops").value || 0),
+          multiCloud: document.getElementById("a-mc").checked,
+          aiGpu: document.getElementById("a-ai").checked,
+          lang: langEl.value === "ko" ? "ko" : "en"
+        })
+      });
+      const data = await res.json();
+      document.getElementById("out").classList.remove("hidden");
+      document.getElementById("score-line").textContent = \`K8s Readiness: \${data.score}/100 → \${data.recommendation}\`;
+      document.getElementById("counts-line").textContent = data.summary;
+      document.getElementById("prompt-box").textContent = JSON.stringify(data.opsGate, null, 2);
+      const box = document.getElementById("findings-box");
+      box.replaceChildren();
+      for (const c of data.criteria) {
+        const row = document.createElement("div");
+        row.style.cssText = "padding:10px 0;border-top:1px solid #e2e8f0;";
+        const badge = document.createElement("span");
+        badge.className = "badge " + (c.met ? "PASS" : "INFO");
+        badge.textContent = c.met ? "MET +" + c.points : "0/" + c.maxPoints;
+        const title = document.createElement("strong");
+        title.textContent = c.label + " (" + c.value + " / " + c.threshold + ")";
+        const detail = document.createElement("div");
+        detail.style.cssText = "margin-top:4px;color:#475569;font-size:14px;";
+        detail.textContent = c.rationale;
+        row.append(badge, title, detail);
+        box.append(row);
+      }
+    };
     document.getElementById("copy-btn").onclick = async () => {
       await navigator.clipboard.writeText(document.getElementById("prompt-box").textContent);
       const c = COPY[langEl.value] || COPY.en;
@@ -291,6 +339,17 @@ export default {
           "Access-Control-Allow-Headers": "Content-Type",
         },
       });
+    }
+
+    if (url.pathname === "/api/assess" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        return Response.json(assessK8sReadiness(body || {}), {
+          headers: { "Access-Control-Allow-Origin": "*" },
+        });
+      } catch (err) {
+        return Response.json({ error: err instanceof Error ? err.message : "Invalid JSON" }, { status: 400 });
+      }
     }
 
     if (url.pathname === "/api/audit" && request.method === "POST") {

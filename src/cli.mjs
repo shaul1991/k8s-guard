@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { auditContent } from "./audit.mjs";
+import { assessK8sReadiness } from "./assess.mjs";
 import { startMcpServer } from "./mcp.mjs";
 
 const SUPPORTED_EXTS = new Set([".yaml", ".yml", ".tf", ".json"]);
@@ -11,6 +12,7 @@ function printHelp() {
 
 Usage:
   k8s-guard <file-or-dir> [options]
+  k8s-guard assess [options]
   k8s-guard mcp
 
 Options:
@@ -18,6 +20,19 @@ Options:
   --json              Output JSON report
   --fail-on-warn      Exit 1 on WARN as well as FAIL
   -h, --help          Show help
+
+Assess Options:
+  --file <path>       Optional docker-compose.yml to auto-detect workloads & heavy images
+  --peak-ratio <num>  Peak RPS / Average RPS (default: 1)
+  --workloads <num>   Independent deployable workloads
+  --hosts <num>       Number of VMs / hosts (default: 1)
+  --skew <num>        Max worker RAM / Min API RAM
+  --deploys <num>     Deploys per day (default: 1)
+  --slo <num>         Target availability SLO % (default: 99)
+  --ops-hours <num>   Weekly Ops hours available (default: 0)
+  --multi-cloud       Require multi-cloud or on-prem portability
+  --ai-gpu            Host AI / GPU inference workloads
+  --advanced-routing  Require Canary, Service Mesh, or GitOps
 `);
 }
 
@@ -49,6 +64,10 @@ function main() {
   }
   if (args[0] === "mcp") {
     startMcpServer();
+    return;
+  }
+  if (args[0] === "assess") {
+    runAssessCli(args.slice(1));
     return;
   }
 
@@ -116,6 +135,44 @@ function main() {
 
   if (hasFail || (failOnWarn && hasWarn)) {
     process.exit(1);
+  }
+}
+
+function runAssessCli(args) {
+  const opts = { lang: "en" };
+  let json = false;
+  let filePath = null;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--file" && args[i + 1]) filePath = args[++i];
+    else if (a === "--peak-ratio" && args[i + 1]) opts.peakRatio = Number(args[++i]);
+    else if (a === "--workloads" && args[i + 1]) opts.workloads = Number(args[++i]);
+    else if (a === "--hosts" && args[i + 1]) opts.hosts = Number(args[++i]);
+    else if (a === "--skew" && args[i + 1]) opts.resourceSkew = Number(args[++i]);
+    else if (a === "--deploys" && args[i + 1]) opts.deploysPerDay = Number(args[++i]);
+    else if (a === "--slo" && args[i + 1]) opts.slo = Number(args[++i]);
+    else if (a === "--ops-hours" && args[i + 1]) opts.opsHoursPerWeek = Number(args[++i]);
+    else if (a === "--multi-cloud") opts.multiCloud = true;
+    else if (a === "--ai-gpu") opts.aiGpu = true;
+    else if (a === "--advanced-routing") opts.advancedRouting = true;
+    else if (a === "--lang" && args[i + 1]) opts.lang = args[++i] === "ko" ? "ko" : "en";
+    else if (a === "--json") json = true;
+  }
+  if (filePath) {
+    opts.composeText = readFileSync(resolve(filePath), "utf8");
+  }
+  const result = assessK8sReadiness(opts);
+  if (json) {
+    console.log(JSON.stringify(result, null, 2));
+    return;
+  }
+  console.log(`\n=== Kubernetes Readiness Assessment — Score: ${result.score}/100 ===`);
+  console.log(`Recommendation: ${result.recommendation}`);
+  console.log(`Ops Gate (>= ${result.opsGate.requiredHoursPerWeek}h/wk): ${result.opsGate.met ? "PASS" : "NOT MET"} (${result.opsGate.opsHoursPerWeek}h/wk)`);
+  console.log(`Summary: ${result.summary}\n`);
+  for (const c of result.criteria) {
+    console.log(`  [${c.met ? "MET" : "---"}] ${c.label}: ${c.value} (target ${c.threshold}) [+${c.points}/${c.maxPoints}]`);
+    console.log(`         ${c.rationale}`);
   }
 }
 
