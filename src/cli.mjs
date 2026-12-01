@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { auditContent } from "./audit.mjs";
 import { assessK8sReadiness } from "./assess.mjs";
+import { runDoctor } from "./doctor.mjs";
 import { startMcpServer } from "./mcp.mjs";
 
 const SUPPORTED_EXTS = new Set([".yaml", ".yml", ".tf", ".json"]);
@@ -13,6 +14,7 @@ function printHelp() {
 Usage:
   k8s-guard <file-or-dir> [options]
   k8s-guard assess [options]
+  k8s-guard doctor [--namespace <ns>] [--lang en|ko] [--json]
   k8s-guard mcp
 
 Options:
@@ -68,6 +70,10 @@ function main() {
   }
   if (args[0] === "assess") {
     runAssessCli(args.slice(1));
+    return;
+  }
+  if (args[0] === "doctor") {
+    runDoctorCli(args.slice(1));
     return;
   }
 
@@ -174,6 +180,34 @@ function runAssessCli(args) {
     console.log(`  [${c.met ? "MET" : "---"}] ${c.label}: ${c.value} (target ${c.threshold}) [+${c.points}/${c.maxPoints}]`);
     console.log(`         ${c.rationale}`);
   }
+}
+
+function runDoctorCli(args) {
+  let lang = "en";
+  let namespace = "";
+  let json = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--lang" && args[i + 1]) lang = args[++i] === "ko" ? "ko" : "en";
+    else if ((a === "--namespace" || a === "-n") && args[i + 1]) namespace = args[++i];
+    else if (a === "--json") json = true;
+  }
+  const report = runDoctor({ lang, namespace });
+  if (json) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(`\n=== k8s-guard doctor (Dynamic Diagnostics) ===`);
+    console.log(`Status: ${report.healthy ? "HEALTHY" : "ISSUES DETECTED"} | PASS: ${report.counts.PASS} | WARN: ${report.counts.WARN} | FAIL: ${report.counts.FAIL} | INFO: ${report.counts.INFO}\n`);
+    for (const c of report.checks) {
+      const icon = c.severity === "PASS" ? "✓" : c.severity === "FAIL" ? "✗" : c.severity === "WARN" ? "!" : "i";
+      console.log(`  [${icon}] [${c.severity}] ${c.target} — ${c.title}`);
+      if (c.fixHint) console.log(`      Rx: ${c.fixHint}`);
+    }
+    if (report.counts.FAIL > 0 || report.counts.WARN > 0) {
+      console.log(`\n--- AI Troubleshooting Prompt ---\n${report.aiPrompt}\n`);
+    }
+  }
+  if (!report.healthy) process.exit(1);
 }
 
 main();

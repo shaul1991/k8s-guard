@@ -14,8 +14,14 @@ Zero-dependency **Kubernetes YAML, Dockerfile, and Terraform** safety checker, C
 ## Quickstart (Zero Dependencies, Node.js 18+)
 
 ```sh
-# Audit a file or directory
+# Audit a file or directory (Static Analysis)
 npx --yes --package=github:shaul1991/k8s-guard k8s-guard ./k8s/ --lang en
+
+# Run dynamic diagnostics on live Docker & Kubernetes cluster
+npx --yes --package=github:shaul1991/k8s-guard k8s-guard doctor --lang en
+
+# Assess whether you need Kubernetes yet
+npx --yes --package=github:shaul1991/k8s-guard k8s-guard assess --file docker-compose.yml --hosts 2 --ops-hours 2 --lang en
 
 # JSON output for CI gates (exits 1 on FAIL)
 npx --yes --package=github:shaul1991/k8s-guard k8s-guard ./deploy.yaml --json --lang en

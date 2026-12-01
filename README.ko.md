@@ -14,8 +14,14 @@
 ## 빠른 시작 (Node.js 18+, 외부 의존성 0개)
 
 ```sh
-# 파일 또는 디렉터리 감사
+# 파일 또는 디렉터리 감사 (정적 진단)
 npx --yes --package=github:shaul1991/k8s-guard k8s-guard ./k8s/ --lang ko
+
+# 실행 중인 Docker · Kubernetes 클러스터 동적 진단 (doctor)
+npx --yes --package=github:shaul1991/k8s-guard k8s-guard doctor --lang ko
+
+# 쿠버네티스 전환 필요도 자가진단 (assess)
+npx --yes --package=github:shaul1991/k8s-guard k8s-guard assess --file docker-compose.yml --hosts 2 --ops-hours 2 --lang ko
 
 # CI 게이트용 JSON 출력 (FAIL 발생 시 종료 코드 1)
 npx --yes --package=github:shaul1991/k8s-guard k8s-guard ./deploy.yaml --json --lang ko

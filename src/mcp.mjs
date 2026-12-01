@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { auditContent } from "./audit.mjs";
 import { assessK8sReadiness } from "./assess.mjs";
+import { runDoctor } from "./doctor.mjs";
 
 const PKG = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
@@ -37,6 +38,18 @@ const TOOLS = [
         multiCloud: { type: "boolean" },
         aiGpu: { type: "boolean" },
         advancedRouting: { type: "boolean" },
+        lang: { type: "string", enum: ["en", "ko"], default: "en" },
+      },
+    },
+  },
+  {
+    name: "run_k8s_doctor",
+    description:
+      "Run dynamic diagnostics on the active Docker daemon and Kubernetes cluster (NotReady nodes, OOMKilled/CrashLoopBackOff pods, metrics-server, warning events).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        namespace: { type: "string", description: "Optional Kubernetes namespace filter" },
         lang: { type: "string", enum: ["en", "ko"], default: "en" },
       },
     },
@@ -88,6 +101,21 @@ function handleMessage(msg) {
         id,
         result: {
           content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+          isError: false,
+        },
+      });
+      return;
+    }
+    if (name === "run_k8s_doctor") {
+      const report = runDoctor({
+        namespace: typeof args.namespace === "string" ? args.namespace : "",
+        lang: args.lang === "ko" ? "ko" : "en",
+      });
+      send({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [{ type: "text", text: JSON.stringify(report, null, 2) }],
           isError: false,
         },
       });
